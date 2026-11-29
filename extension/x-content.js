@@ -1402,7 +1402,7 @@
     if (settings?.autoRepost !== true) return;
     const topics = Array.isArray(settings.autoRepostTopics)
       ? settings.autoRepostTopics.map((value) => String(value || "").trim()).filter(Boolean)
-      : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày"];
+      : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"];
     const normalizedTopic = normalizeRepostTopic(topic);
     const matchesTopic = topics.some((entry) => {
       const normalizedEntry = normalizeRepostTopic(entry);
@@ -1971,8 +1971,20 @@
     let repostTopics = normalizedRepostTopics(
       Array.isArray(saved.autoRepostTopics)
         ? saved.autoRepostTopics
-        : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày"],
+        : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"],
     );
+    const previousDefaultTopics = ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày"];
+    if (
+      Array.isArray(saved.autoRepostTopics) &&
+      repostTopics.length === previousDefaultTopics.length &&
+      previousDefaultTopics.every((topic) =>
+        repostTopics.some((value) => normalizeRepostTopic(value) === normalizeRepostTopic(topic)),
+      ) &&
+      !repostTopics.some((value) => normalizeRepostTopic(value) === "chao buoi sang")
+    ) {
+      repostTopics = normalizedRepostTopics([...repostTopics, "Chào buổi sáng"]);
+      chrome.storage.local.set({ autoRepostTopics: repostTopics }).catch(() => {});
+    }
     repostLimitInput.value = String(
       Math.max(1, Math.min(100, Number(saved.autoRepostMaxPerHour) || 10)),
     );
@@ -2230,6 +2242,11 @@
                   : ""),
             ...(localWordRangeEnabled ? { styleWordRange: localWordRange } : {}),
             classifyTopic: !!s.autoRepost,
+            autoRepostTopics: s.autoRepost
+              ? Array.isArray(s.autoRepostTopics)
+                ? s.autoRepostTopics
+                : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"]
+              : [],
             replyCount,
             fastMode: !!s.fastReplyMode,
             excludeReplies: force ? state.replyHistory : [],

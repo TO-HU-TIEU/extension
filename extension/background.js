@@ -2670,6 +2670,14 @@ function cleanPost(input) {
     input.classify_topic === true ||
     (Array.isArray(input.autoRepostTopics) && input.autoRepostTopics.length > 0) ||
     (Array.isArray(input.auto_repost_topics) && input.auto_repost_topics.length > 0);
+  const autoRepostTopics = (Array.isArray(input.autoRepostTopics)
+    ? input.autoRepostTopics
+    : Array.isArray(input.auto_repost_topics)
+      ? input.auto_repost_topics
+      : [])
+    .map((value) => String(value || "").replace(/\s+/gu, " ").trim().slice(0, 60))
+    .filter(Boolean)
+    .slice(0, 30);
   return {
     post_id: match[2],
     author: match[1],
@@ -2721,6 +2729,7 @@ function cleanPost(input) {
     styleWordRange:
       styleWordRange && styleWordRange.max >= styleWordRange.min ? styleWordRange : undefined,
     classify_topic: classifyTopic,
+    auto_repost_topics: autoRepostTopics,
     reply_count: Math.min(10, Math.max(1, Number(input.replyCount) || 3)),
     quick_greeting_used: input.quickGreetingUsed === true,
     short_reply_retry_used:

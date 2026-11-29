@@ -453,13 +453,25 @@
         "autoRepostTopics",
         "autoRepostAllowedAuthors",
       ]);
+      const previousDefaultTopics = ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày"];
+      let topics = Array.isArray(stored.autoRepostTopics)
+        ? stored.autoRepostTopics.map((topic) => String(topic || "").trim()).filter(Boolean)
+        : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"];
+      if (
+        Array.isArray(stored.autoRepostTopics) &&
+        topics.length === previousDefaultTopics.length &&
+        previousDefaultTopics.every((topic) =>
+          topics.some((value) => normalizeAutoTopic(value) === normalizeAutoTopic(topic)),
+        )
+      ) {
+        topics = [...topics, "Chào buổi sáng"];
+        await chrome.storage.local.set({ autoRepostTopics: topics });
+      }
       return {
         enabled: stored.autoRepost === true,
         maxPerHour: Math.max(1, Math.min(100, Number(stored.autoRepostMaxPerHour) || 10)),
         history: Array.isArray(stored.autoRepostHistory) ? stored.autoRepostHistory : [],
-        topics: Array.isArray(stored.autoRepostTopics)
-          ? stored.autoRepostTopics.map((topic) => String(topic || "").trim()).filter(Boolean)
-          : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày"],
+        topics,
         allowedAuthors: Array.isArray(stored.autoRepostAllowedAuthors)
           ? stored.autoRepostAllowedAuthors
               .map((value) =>
