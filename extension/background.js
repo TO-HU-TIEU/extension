@@ -893,6 +893,41 @@ function autoSkipTopicMatches(topic, rules = []) {
   return null;
 }
 function normalizeResultTopic(result, post = {}) {
+  const targetText = String(post?.target_text || "").replace(/\s+/gu, " ").trim();
+  const greetingLead = targetText.match(
+    /^\s*(?:chào\s+(?:buổi\s+)?sáng(?:\s+thứ\s+[2-7cn])?|good\s+morning|gm)\b[\s,.!?…:;–—-]*/iu,
+  );
+  if (greetingLead) {
+    const remainder = targetText.slice(greetingLead[0].length).trim();
+    const hasSubstantiveTopic =
+      /[?？]/u.test(remainder) ||
+      /\b(?:hôm\s+nay\s+(?:mình|tôi|tui|em|anh|chị)|chia\s+sẻ|phân\s+tích|đánh\s+giá|review|giá\s+bao\s+nhiêu|vì\s+sao|mọi\s+người\s+nghĩ|các\s+bạn\s+nghĩ|đang\s+bán|mời\s+(?:mọi\s+người|cả\s+nhà)\s+ăn)\b/iu.test(
+        remainder,
+      );
+    const isGreetingPost =
+      !remainder ||
+      (!hasSubstantiveTopic &&
+        /\b(?:chúc|tuần\s+mới|ngày\s+mới|năng\s+lượng|sức\s+khỏe|thành\s+công|may\s+mắn|vui\s+vẻ|bình\s+an)\b/iu.test(
+          remainder,
+        ));
+    if (isGreetingPost) {
+      const configuredMorning = (Array.isArray(post?.auto_repost_topics)
+        ? post.auto_repost_topics
+        : []
+      ).find((topic) =>
+        /^chao buoi sang$/u.test(
+          String(topic || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/gu, "")
+            .replace(/đ/gu, "d")
+            .toLowerCase()
+            .replace(/\s+/gu, " ")
+            .trim(),
+        ),
+      );
+      return String(configuredMorning || "Chào buổi sáng").slice(0, 60);
+    }
+  }
   const direct = String(result?.topic || "")
     .replace(/\s+/gu, " ")
     .trim();
