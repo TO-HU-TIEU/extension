@@ -459,10 +459,10 @@
         : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"];
       if (
         Array.isArray(stored.autoRepostTopics) &&
-        topics.length === previousDefaultTopics.length &&
         previousDefaultTopics.every((topic) =>
           topics.some((value) => normalizeAutoTopic(value) === normalizeAutoTopic(topic)),
-        )
+        ) &&
+        !topics.some((value) => normalizeAutoTopic(value) === "chao buoi sang")
       ) {
         topics = [...topics, "Chào buổi sáng"];
         await chrome.storage.local.set({ autoRepostTopics: topics });

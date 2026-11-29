@@ -1976,7 +1976,6 @@
     const previousDefaultTopics = ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày"];
     if (
       Array.isArray(saved.autoRepostTopics) &&
-      repostTopics.length === previousDefaultTopics.length &&
       previousDefaultTopics.every((topic) =>
         repostTopics.some((value) => normalizeRepostTopic(value) === normalizeRepostTopic(topic)),
       ) &&
@@ -2010,6 +2009,7 @@
       }
     };
     const quickTopicLabels = [
+      "Chào buổi sáng",
       "Ẩm thực/Ăn uống",
       "Đời sống",
       "Kinh tế",
