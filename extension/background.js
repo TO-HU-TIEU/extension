@@ -894,6 +894,26 @@ function autoSkipTopicMatches(topic, rules = []) {
 }
 function normalizeResultTopic(result, post = {}) {
   const targetText = String(post?.target_text || "").replace(/\s+/gu, " ").trim();
+  const configuredTopics = Array.isArray(post?.auto_repost_topics) ? post.auto_repost_topics : [];
+  if (
+    /(?<!\p{L})(?:gym|fitness|workout|tập\s*(?:gym|luyện)|phòng\s*(?:gym|tập)|thể\s*thao)(?!\p{L})/iu.test(
+      targetText,
+    )
+  ) {
+    const configuredFitness = configuredTopics.find((topic) =>
+      /(?:^| )(?:gym|fitness|workout|tap luyen|the thao)(?: |$)/u.test(
+        String(topic || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/gu, "")
+          .replace(/đ/gu, "d")
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}+#.-]+/gu, " ")
+          .replace(/\s+/gu, " ")
+          .trim(),
+      ),
+    );
+    return String(configuredFitness || "Tập luyện/Thể thao").slice(0, 60);
+  }
   const greetingLead = targetText.match(
     /^\s*(?:chào\s+(?:buổi\s+)?sáng(?:\s+thứ\s+[2-7cn])?|good\s+morning|gm)\b[\s,.!?…:;–—-]*/iu,
   );
@@ -911,10 +931,7 @@ function normalizeResultTopic(result, post = {}) {
           remainder,
         ));
     if (isGreetingPost) {
-      const configuredMorning = (Array.isArray(post?.auto_repost_topics)
-        ? post.auto_repost_topics
-        : []
-      ).find((topic) =>
+      const configuredMorning = configuredTopics.find((topic) =>
         /^chao buoi sang$/u.test(
           String(topic || "")
             .normalize("NFD")
