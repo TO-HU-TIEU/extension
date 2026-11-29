@@ -917,13 +917,13 @@ function personalAddressingRule(style) {
     return {
       forbidden: /(?<![\p{L}\p{M}])(?:anh|a)(?![\p{L}\p{M}])/iu,
       instruction:
-        " ACCOUNT-SPECIFIC ADDRESSING RULE: The selected personal style prefers chị/c, but only use a gendered address when the target text or conversation explicitly establishes that relationship. If gender or relationship is unknown, omit anh/chị/em and answer neutrally; never infer it from a name, handle, avatar or appearance, and never address the person as anh/a.",
+        " ACCOUNT-SPECIFIC ADDRESSING RULE: The selected personal style allows either chị or c as one form of address; choose at most one in a reply, never combine ‘c’ and ‘chị’ for the same person, and never start a sentence with a bare ‘C,’. Only use a gendered address when the target text or conversation explicitly establishes that relationship. If gender or relationship is unknown, omit anh/chị/em and answer neutrally; never infer it from a name, handle, avatar or appearance, and never address the person as anh/a.",
     };
   if (callsMale && !callsFemale)
     return {
       forbidden: /(?<![\p{L}\p{M}])(?:chị|c)(?![\p{L}\p{M}])/iu,
       instruction:
-        " ACCOUNT-SPECIFIC ADDRESSING RULE: The selected personal style prefers anh/a, but only use a gendered address when the target text or conversation explicitly establishes that relationship. If gender or relationship is unknown, omit anh/chị/em and answer neutrally; never infer it from a name, handle, avatar or appearance, and never address the person as chị/c.",
+        " ACCOUNT-SPECIFIC ADDRESSING RULE: The selected personal style allows either anh or a as one form of address; choose at most one in a reply, never combine ‘a’ and ‘anh’ for the same person, and never start a sentence with a bare ‘A,’. Only use a gendered address when the target text or conversation explicitly establishes that relationship. If gender or relationship is unknown, omit anh/chị/em and answer neutrally; never infer it from a name, handle, avatar or appearance, and never address the person as chị/c.",
     };
   // A per-account style may use a name or first-person words instead of a
   // gendered pair (for example, “Gọi 'Na', xưng 'mình/tui/Ngọc'”).  Keep that
@@ -945,7 +945,29 @@ function personalAddressingRule(style) {
 }
 function personalAddressingMismatch(reply, post = {}) {
   const rule = personalAddressingRule(post.style ?? post.style_hint);
-  return !!rule?.forbidden.test(String(reply || ""));
+  const text = String(reply || "").trim(),
+    style = String(post.style ?? post.style_hint ?? ""),
+    standalone = (word) =>
+      new RegExp(`(?<![\\p{L}\\p{M}])${word}(?![\\p{L}\\p{M}])`, "iu").test(text),
+    callSpec = style.match(/gọi\s*[:]?([\s\S]{0,100}?)(?:,|;|\n|xưng\b|$)/iu)?.[1] || "",
+    selfSpec = style.match(/xưng\s*[:]?([\s\S]{0,100}?)(?:,|;|\n|gọi\b|$)/iu)?.[1] || "",
+    normalizedCallSpec = callSpec.replace(/['"`]/gu, ""),
+    normalizedSelfSpec = selfSpec.replace(/['"`]/gu, ""),
+    callPair = /chị/iu.test(normalizedCallSpec) && /(?:\/|hoặc)\s*c\b/iu.test(normalizedCallSpec)
+      ? ["chị", "c"]
+      : /anh/iu.test(normalizedCallSpec) && /(?:\/|hoặc)\s*a\b/iu.test(normalizedCallSpec)
+        ? ["anh", "a"]
+        : null,
+    selfPair = /em/iu.test(normalizedSelfSpec) && /(?:\/|hoặc)\s*e\b/iu.test(normalizedSelfSpec)
+      ? ["em", "e"]
+      : null,
+    usesBothForms = [callPair, selfPair].some(
+      (pair) => pair && standalone(pair[0]) && standalone(pair[1]),
+    ),
+    opensWithBareCallAbbreviation =
+      (callPair?.includes("c") && /^c\s*[,，]/iu.test(text)) ||
+      (callPair?.includes("a") && /^a\s*[,，]/iu.test(text));
+  return !!rule?.forbidden.test(text) || usesBothForms || opensWithBareCallAbbreviation;
 }
 function inconsistentRecipientAddressingReply(text, post = {}) {
   const value = String(text || "").trim();
