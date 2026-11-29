@@ -968,12 +968,14 @@ function personalAddressingRule(style) {
   if (callsFemale && !callsMale)
     return {
       forbidden: /(?<![\p{L}\p{M}])(?:anh|a)(?![\p{L}\p{M}])/iu,
+      openingAbbreviation: { pattern: /^c\s*[,，]\s*/iu, replacement: "Chị " },
       instruction:
         " ACCOUNT-SPECIFIC ADDRESSING RULE: The selected personal style allows either chị or c as one form of address; choose at most one in a reply, never combine ‘c’ and ‘chị’ for the same person, and never start a sentence with a bare ‘C,’. Only use a gendered address when the target text or conversation explicitly establishes that relationship. If gender or relationship is unknown, omit anh/chị/em and answer neutrally; never infer it from a name, handle, avatar or appearance, and never address the person as anh/a.",
     };
   if (callsMale && !callsFemale)
     return {
       forbidden: /(?<![\p{L}\p{M}])(?:chị|c)(?![\p{L}\p{M}])/iu,
+      openingAbbreviation: { pattern: /^a\s*[,，]\s*/iu, replacement: "Anh " },
       instruction:
         " ACCOUNT-SPECIFIC ADDRESSING RULE: The selected personal style allows either anh or a as one form of address; choose at most one in a reply, never combine ‘a’ and ‘anh’ for the same person, and never start a sentence with a bare ‘A,’. Only use a gendered address when the target text or conversation explicitly establishes that relationship. If gender or relationship is unknown, omit anh/chị/em and answer neutrally; never infer it from a name, handle, avatar or appearance, and never address the person as chị/c.",
     };
@@ -1016,10 +1018,16 @@ function personalAddressingMismatch(reply, post = {}) {
     usesBothForms = [callPair, selfPair].some(
       (pair) => pair && standalone(pair[0]) && standalone(pair[1]),
     ),
-    opensWithBareCallAbbreviation =
-      (callPair?.includes("c") && /^c\s*[,，]/iu.test(text)) ||
-      (callPair?.includes("a") && /^a\s*[,，]/iu.test(text));
+    opensWithBareCallAbbreviation = !!rule?.openingAbbreviation?.pattern.test(text);
   return !!rule?.forbidden.test(text) || usesBothForms || opensWithBareCallAbbreviation;
+}
+function repairOpeningAddressAbbreviation(reply, post = {}) {
+  const text = String(reply || "").trim(),
+    rule = personalAddressingRule(post.style ?? post.style_hint);
+  if (rule?.openingAbbreviation?.pattern.test(text))
+    return text.replace(rule.openingAbbreviation.pattern, rule.openingAbbreviation.replacement);
+  if (/^[ca]\s*[,，]\s*/iu.test(text)) return text.replace(/^[ca]\s*[,，]\s*/iu, "");
+  return text;
 }
 function inconsistentRecipientAddressingReply(text, post = {}) {
   const value = String(text || "").trim();
@@ -2318,7 +2326,9 @@ function normalizeReplies(result, post) {
   const contextCheck = replyContextCheck(post);
   for (const item of result.replies) {
     const capitalized = normalizeReplyCapitalization(
-      removeCannedCrunchPhrase(repairGreetingOpening(item.reply, post)),
+      removeCannedCrunchPhrase(
+        repairGreetingOpening(repairOpeningAddressAbbreviation(item.reply, post), post),
+      ),
     );
     item.translation_vi = removeCannedCrunchPhrase(item.translation_vi);
     if (capitalized !== item.reply) item.reply = capitalized;
@@ -5291,7 +5301,7 @@ const uncertaintyCauseInstructions =
 const uncertaintyCauseInstructionsFast =
   " NO CAUSE INFERENCE: If a payment/status/date is shown without a stated reason, do not invent a network, system, reschedule or eligibility cause; react to the known fact and keep the reason uncertain.";
 const groundedActionInstructions =
-  " GROUNDED FIRST-PERSON ACTION RULE: Never write as if the reply author personally ate, drank, bought, visited, used, made, ordered or completed something unless the exact target or the user's explicit draft establishes that action for the reply author. A food photo or another person's post does not prove that the reply author did it. Avoid claims such as ‘em vừa mới ăn một tô bún bò’, ‘mình mới uống rồi’ or ‘I just tried it’; use a neutral reaction to the verified post instead. Future or hypothetical actions are allowed only when clearly marked as future or hypothetical.";
+  " GROUNDED FIRST-PERSON ACTION RULE: Never write as if the reply author personally ate, drank, bought, visited, used, made, ordered or completed something unless the exact target or the user's explicit draft establishes that action for the reply author. Vietnamese often omits the subject; phrases such as ‘tranh thủ nhấm nháp ly cà phê’, ‘chuẩn bị bắt đầu công việc’ or ‘vừa đi làm’ still assert the reply author's own actions and must not be invented. A greeting or morning photo does not establish coffee, breakfast or work plans. Use a neutral return wish instead. Future or hypothetical actions are allowed only when clearly marked as future or hypothetical.";
 const groundedActionInstructionsFast =
   " NO FAKE ACTIONS: Do not claim the reply author ate, drank, bought, visited, used or completed anything without explicit evidence or a user draft; react neutrally instead.";
 const engagementAuthenticityInstructions =
@@ -5438,8 +5448,20 @@ function unsupportedFirstPersonActionReply(text, post = {}) {
     ]
       .filter(Boolean)
       .join(" "),
-    draft = String(post?.draft_text || post?.draftText || "");
-  if (!firstPersonAction.test(value) || futureOrHypothetical.test(value)) return false;
+    draft = String(post?.draft_text || post?.draftText || ""),
+    morningGreeting = /(?:\bgm\b|good\s+morning|chào\s+(?:ngày\s+mới|buổi\s+sáng|sáng)|chào\s+buổi\s+sáng)/iu.test(
+      source,
+    ),
+    implicitRoutineAction =
+      morningGreeting &&
+      /(?:\btranh\s+thủ\s+(?:nhấm\s+nháp|uống|ăn|làm|đi\s+làm)|\bchuẩn\s+bị\s+bắt\s+đầu\s+công\s+việc\b|\b(?:uống|nhấm\s+nháp)\s+(?:ly\s+)?(?:cà\s+phê|cafe)\b)/iu.test(
+        value,
+      ) &&
+      !/(?:cà\s+phê|cafe|tranh\s+thủ\s+.{0,30}(?:uống|nhấm\s+nháp)|chuẩn\s+bị\s+bắt\s+đầu\s+công\s+việc|đi\s+làm)/iu.test(
+        source,
+      );
+  if ((!firstPersonAction.test(value) && !implicitRoutineAction) || futureOrHypothetical.test(value))
+    return false;
   if (firstPersonAction.test(draft)) return false;
   const ownRoot =
     post?.root_is_viewer === true ||
