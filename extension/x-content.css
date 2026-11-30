@@ -543,6 +543,14 @@
 .xra-interaction-status [data-complete="false"]::before {
   color: #8b98a5;
 }
+.xra-interaction-status [data-interaction-repost] {
+  cursor: pointer;
+  user-select: none;
+}
+.xra-interaction-status [data-interaction-repost]:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .xra-interaction-status [data-interaction-topic]:not(:empty) {
   max-width: 45%;
   margin-left: auto;

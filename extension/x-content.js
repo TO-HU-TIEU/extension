@@ -1828,6 +1828,10 @@
     interactionStatus.innerHTML =
       "<span data-interaction-repost>Repost: đang kiểm tra</span><span data-interaction-reply>Trả lời: đang kiểm tra</span><span data-interaction-like>Like: đang kiểm tra</span><span data-interaction-topic></span>";
     box.insertBefore(interactionStatus, tools);
+    const repostStatusNode = interactionStatus.querySelector("[data-interaction-repost]");
+    repostStatusNode.title = "Nhấp đúp để đăng lại bài này ngay";
+    repostStatusNode.setAttribute("aria-label", "Repost. Nhấp đúp để đăng lại bài này ngay.");
+    let explicitRepostInProgress = false;
     const updateInteractionStatus = () => {
       const id = String(box.dataset.postId || ""),
         article = articleFor(id),
@@ -1905,6 +1909,68 @@
       topicNode.textContent = topicLabel;
       topicNode.title = topicLabel;
     };
+    repostStatusNode.addEventListener("dblclick", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (explicitRepostInProgress || globalThis.__assistantAutoFlowRunning === true) return;
+      const id = String(box.dataset.postId || ""),
+        article = articleFor(id),
+        repostButton = article?.querySelector(
+          '[data-testid="retweet"],[data-testid="repost"],[data-testid="unretweet"],[data-testid="unrepost"]',
+        ),
+        alreadyReposted =
+          !!article?.querySelector('[data-testid="unretweet"],[data-testid="unrepost"]') ||
+          /(?:undo repost|undo retweet|đã đăng lại|bỏ đăng lại|huỷ đăng lại)/iu.test(
+            repostButton?.getAttribute("aria-label") || "",
+          );
+      if (!article || !repostButton || alreadyReposted) {
+        updateInteractionStatus();
+        return;
+      }
+      explicitRepostInProgress = true;
+      repostStatusNode.title = "Đang đăng lại…";
+      try {
+        repostButton.click();
+        let confirmButton = null;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          confirmButton =
+            document.querySelector('[data-testid="retweetConfirm"],[data-testid="repostConfirm"]') ||
+            [...document.querySelectorAll('[role="menuitem"],[role="dialog"] button')].find(
+              (candidate) =>
+                /^(?:repost|retweet|đăng lại)$/iu.test(
+                  String(
+                    candidate.innerText ||
+                      candidate.textContent ||
+                      candidate.getAttribute("aria-label") ||
+                      "",
+                  )
+                    .replace(/\s+/gu, " ")
+                    .trim(),
+                ),
+            );
+          if (confirmButton) break;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        if (!confirmButton) {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          return;
+        }
+        confirmButton.click();
+        for (let attempt = 0; attempt < 16; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          const current = article.querySelector(
+            '[data-testid="unretweet"],[data-testid="unrepost"]',
+          );
+          if (current) break;
+        }
+      } catch (error) {
+        console.error("[X Reply Assistant] Double-click repost failed", error);
+      } finally {
+        explicitRepostInProgress = false;
+        repostStatusNode.title = "Nhấp đúp để đăng lại bài này ngay";
+        updateInteractionStatus();
+      }
+    });
     updateInteractionStatus();
     const interactionArticle = articleFor(String(box.dataset.postId || ""));
     if (interactionArticle && typeof MutationObserver === "function") {
@@ -2011,6 +2077,7 @@
     const quickTopicLabels = [
       "Chào buổi sáng",
       "Ẩm thực/Ăn uống",
+      "Đồ uống",
       "Đời sống",
       "Kinh tế",
       "Crypto",
