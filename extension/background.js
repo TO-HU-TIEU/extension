@@ -2747,7 +2747,10 @@ function cleanPost(input) {
   const localHour = Number.isInteger(Number(input.clientLocalHour))
     ? Number(input.clientLocalHour)
     : new Date().getHours();
-  const style = String(input.style ?? input.style_hint ?? "").slice(0, 8000);
+  const englishContextExperiment = input.english_context_experiment === true;
+  const style = englishContextExperiment
+    ? ""
+    : String(input.style ?? input.style_hint ?? "").slice(0, 8000);
   const rawStyleWordRange = input?.styleWordRange || input?.style_word_range;
   const styleWordRange =
     rawStyleWordRange &&
@@ -2826,7 +2829,7 @@ function cleanPost(input) {
     // style; dropping either one silently disabled personal styles.
     style,
     style_hint: style,
-    english_context_experiment: input.english_context_experiment === true,
+    ...(englishContextExperiment ? { english_context_experiment: true } : {}),
     styleWordRange:
       styleWordRange && styleWordRange.max >= styleWordRange.min ? styleWordRange : undefined,
     classify_topic: classifyTopic,
@@ -4640,15 +4643,19 @@ async function suggestWithPreferences(message) {
           "customStyles",
           "personalReplyStyles",
           "fastReplyMode",
-    "englishContextExperiment",
+          "englishContextExperiment",
         ])
       : {},
-    resolvedPost = globalThis.ReplyPreferences
-      ? globalThis.ReplyPreferences.resolve(message.post, stored)
-      : message.post,
+    useEnglishContextExperiment = stored.englishContextExperiment === true,
+    resolvedPost = useEnglishContextExperiment
+      ? { ...message.post, style: "", style_hint: "", stylePrompt: "" }
+      : globalThis.ReplyPreferences
+        ? globalThis.ReplyPreferences.resolve(message.post, stored)
+        : message.post,
     post = { ...resolvedPost },
     task = message.provider === "gemini" ? geminiSuggest : suggest;
-  post.english_context_experiment = stored.englishContextExperiment === true;
+  if (useEnglishContextExperiment) post.english_context_experiment = true;
+  else delete post.english_context_experiment;
   if (
     !post.styleWordRange &&
     !post.style_word_range &&
@@ -4665,7 +4672,7 @@ async function suggestWithPreferences(message) {
   // quick result, the next generate/regenerate goes through the model.
   const quickGreetingUsed = post.quick_greeting_used === true || post.quickGreetingUsed === true;
   const excludedReplies = post.exclude_replies || post.excludeReplies || [];
-  if (!quickGreetingUsed && !excludedReplies.length) {
+  if (!useEnglishContextExperiment && !quickGreetingUsed && !excludedReplies.length) {
     const quickGreeting = simpleEnglishGreetingResult(post);
     if (quickGreeting) {
       quickGreeting.auto_skip_topics = extractAutoSkipTopics(post?.style ?? post?.style_hint);
@@ -5349,7 +5356,7 @@ const groundedActionInstructions =
 const groundedActionInstructionsFast =
   " NO FAKE ACTIONS OR ANECDOTES: Do not claim the reply author ate, drank, bought, visited, used, completed or personally experienced anything without explicit evidence or a user draft. When a post asks ‘ai từng… chưa’, do not fabricate a ‘mình/em cũng từng’ story; continue the joke or react to the exact comment instead.";
 const englishContextExperimentInstructions =
-  " ENGLISH CONTEXT EXPERIMENT: This request uses the experimental context path. Before drafting, create a concise internal English translation of the conversation context fields (root/ancestor posts, immediate parent, and prior turns), preserving turn order, speaker attribution, jokes, implied references and uncertainty. Use that English rendering to understand the conversation and decide what the next reply should say. Keep target_text as the exact latest message and use it to determine the output language; write the final reply in that original language, not English. Do not expose the translation or mention this process. Preserve custom style and pronoun instructions exactly; never infer an unclear relationship.";
+  " ENGLISH CONTEXT EXPERIMENT: This is a clean experimental path with no personal/custom style prompt. First translate only the context fields (root/ancestor posts, immediate parent and prior turns) into concise English, preserving chronology, speakers, jokes, references and uncertainty. Use that English context to understand what the exact latest target_text means and what a natural next turn should address. Keep target_text unchanged and write every reply in its original language. Never output the translation. Do not invent facts, media details, personal experiences or relationships; omit address terms when unclear. Return exactly reply_count distinct, complete replies. Set topic to a short label supported by the text/media, or ‘không xác định’ if unclear. Fill grounding honestly; use no_media when no media is attached. Keep replies within 160 characters and return valid schema JSON.";
 const engagementAuthenticityInstructions =
   " ENGAGEMENT AUTHENTICITY RULE: Do not write or repeat calls to artificial engagement exchange or boosting. Avoid terms and phrases such as ‘tương tác’, ‘tương tác chéo’, ‘like chéo’, ‘fl chéo’, ‘follow chéo’, ‘F4F’, ‘follow for follow’, ‘xin like’, ‘xin follow’, ‘xin RT’, ‘xin view’, ‘thả tim’, ‘thả like’, ‘thả tim và follow’, ‘follow lấy động lực’, ‘like lấy động lực’, ‘buff tương tác’, ‘kích tương tác’, ‘chéo nhóm’ or ‘group chéo’. If the source discusses this subject, answer neutrally without reproducing those calls; prefer ‘phản hồi tự nhiên’, ‘trò chuyện thật’ or ‘người theo dõi phù hợp’ when that meaning is needed. Do not add a thank-you unless the target explicitly thanks, congratulates, or gives a specific reason to thank the author; a casual greeting or ordinary update does not require ‘cảm ơn’.";
 const engagementAuthenticityInstructionsFast =
@@ -5378,6 +5385,14 @@ function quotedCongratulationContext(post = {}) {
 const quotedCongratulationInstructions =
   " QUOTE-POST RECIPIENT RULE: The caption is written by the quoting author; a generic ‘bạn/you’ in ‘chúc mừng bạn’ refers to the quoted post's author/subject, not the person replying. Thank for congratulations in a quote-post only when the quoted post is verified to belong to the current user. If it quotes anyone else, or its author cannot be verified as the current user, do not thank or accept the wish; react to the quote-post without taking it personally.";
 replyInstructions = function (message) {
+  if (message?.post?.english_context_experiment) {
+    const range = postStyleLengthRule(message.post);
+    return (
+      englishContextExperimentInstructions +
+      (range ? ` ${range} Check every reply against this range before returning.` : "") +
+      autoSkipTopicInstructions({ ...message.post, style: "", style_hint: "" })
+    );
+  }
   return (
     (postStyleLengthRule(message.post) ||
       "Vary reply length naturally. Use 20–40 words only when a second concrete point adds value. ") +
@@ -5401,7 +5416,6 @@ replyInstructions = function (message) {
     (message.post?.fastMode ? uncertaintyCauseInstructionsFast : uncertaintyCauseInstructions) +
     mealWorkThreadRule(message) +
     (message.post?.fastMode ? groundedActionInstructionsFast : groundedActionInstructions) +
-    (message.post?.english_context_experiment ? englishContextExperimentInstructions : "") +
     ownPostAcknowledgementInstructions(message.post)
   );
 };
