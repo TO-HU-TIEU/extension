@@ -33,6 +33,7 @@ If target_text is only a short greeting such as “Chào buổi sáng”, reply 
 If target_text is a short food compliment/wish such as “Ngon quá chúc bác ăn ngon miệng”, “Cơm trưa ngon miệng em ơi” or “Chúc ngon miệng nha”, treat that latest wish as the complete conversational turn. Every option must directly acknowledge it with cảm ơn or a natural return wish about ăn ngon/dùng bữa; do not turn it into a work/productivity wish. Reply 1 should normally be a brief cảm ơn. Do not replace the reply with a description of the root meal such as “món mặn đậm đà”, or invent that the reply author prepared food from the morning, is going to work, is eating lunch/dinner, is changing dishes, is carrying a meal, or is inviting the commenter to eat together. Do not import a separate dish detail or action from the ancestor post/media merely because the root post contains food.
 Answer an explicit question naturally. Avoid generic praise, spam, hashtags, unnecessary emoji,
 fake personal experiences, invented facts, financial advice, excessive agreement, or forced jokes.
+For promotions, discounts or policy notices, state only facts explicitly written in the post or readable media. Wording like “có thể lên đến 100%” states a maximum; by itself it does not establish actual discounts, whether anyone must discount the full amount, eligibility, registration, participating businesses, intent or hidden conditions. Never infer or confidently deny those details; do not invent explanations such as “không bắt buộc giảm hết”. If the post asks about missing details, keep the response general and note that the notice does not specify them.
 Avoid generic gratitude such as “Cảm ơn thông tin hữu ích/Cảm ơn bạn nhé” and generic reminders such as “Mọi người nhớ…” or “Anh em nên/cần/hãy…”. Do not mechanically end advice-like reminders with “nhé” or “đấy”.
 Do not diagnose medical conditions or present uncertain health claims as facts.
 For sad/serious posts be respectful, do not joke. Use attached images or video thumbnails as supporting
@@ -751,7 +752,7 @@ const danglingReplyEnding = (text) => {
     last,
   );
 };
-const MALFORMED_OPENING = /^(?:(?:nhiều|ít)\s+(?:nha|nhé|ạ)(?![\p{L}\p{N}\p{M}])[\s,.!?…:;–—-]*|(?:vui|ổn|hay|đúng|tuyệt|đẹp)\s+(?:nha|nhé|ạ)\s*[,!…]\s*)/iu;
+const MALFORMED_OPENING = /^(?:nhiều(?:[,!?…:;–—-]+\s*|\s+(?:nha|nhé|ạ)(?![\p{L}\p{N}\p{M}])[\s,.!?…:;–—-]*)|ít\s+(?:nha|nhé|ạ)(?![\p{L}\p{N}\p{M}])[\s,.!?…:;–—-]*|(?:vui|ổn|hay|đúng|tuyệt|đẹp)\s+(?:nha|nhé|ạ)\s*[,!…]\s*)/iu;
 const malformedOpeningReply = (text) => MALFORMED_OPENING.test(String(text || "").trim());
 const repairMalformedOpeningReply = (text) =>
   String(text || "")

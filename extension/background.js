@@ -1180,7 +1180,7 @@ function shortFragmentReply(text, post = {}) {
   );
 }
 const MALFORMED_OPENING =
-  /^(?:(?:nhiều|ít)\s+(?:nha|nhé|ạ)(?![\p{L}\p{N}\p{M}])[\s,.!?…:;–—-]*|(?:vui|ổn|hay|đúng|tuyệt|đẹp)\s+(?:nha|nhé|ạ)\s*[,!…]\s*)/iu;
+  /^(?:nhiều(?:[,!?…:;–—-]+\s*|\s+(?:nha|nhé|ạ)(?![\p{L}\p{N}\p{M}])[\s,.!?…:;–—-]*)|ít\s+(?:nha|nhé|ạ)(?![\p{L}\p{N}\p{M}])[\s,.!?…:;–—-]*|(?:vui|ổn|hay|đúng|tuyệt|đẹp)\s+(?:nha|nhé|ạ)\s*[,!…]\s*)/iu;
 function malformedOpeningReply(text) {
   return MALFORMED_OPENING.test(String(text || "").trim());
 }
@@ -2381,7 +2381,7 @@ function normalizeReplies(result, post) {
       item.quality_issues = [
         ...new Set([
           ...(Array.isArray(item.quality_issues) ? item.quality_issues : []),
-          "Đã bỏ mở đầu cụt ‘Nhiều nha,’",
+          "Đã bỏ mở đầu cụt ‘Nhiều,’",
         ]),
       ];
       const score = Number(item.relevance_score);
@@ -3898,7 +3898,7 @@ function conversationSpeakerRule(post = {}) {
   return ` SPEAKER ATTRIBUTION LOCK: The current replying account is @${viewer} (A). The exact target_text was written by @${target} (B), and the generated text must be the next reply from A to B. Never speak as B, never turn B's first-person words such as “em”, “mình”, “hi vọng” or “sẽ” into A's action or plan, and never write “em sẽ...” as if A owns B's goal. If B hopes to reach a goal, keep that goal attributed to B: A may encourage B, but must not write “em sẽ cố gắng”, “em sẽ đạt/chạm/hoàn thành”, or otherwise claim A owns B's target. A status update or hope from B is not a reason to thank B; do not start with “dạ cảm ơn” unless B directly thanked or congratulated A. The target's self-reference does not establish a relationship for A to use; if the relationship is not explicit, omit anh/chị/em/a/ạ and use neutral wording.`;
 }
 const LANGUAGE_NATURALNESS_RULE =
-  " VIETNAMESE NATURALNESS RULE: Do not mutate words into nonsense. Never write the malformed phrase ‘lành lợn’, invent the dialect vocative ‘ní/nís’, or start with an orphan fragment such as ‘Nhiều nha,’. Start with the actual subject or action; for a morning wish use an ordinary phrase such as ‘buổi sáng vui vẻ’ or ‘lành mạnh’ only when it fits the target.";
+  " VIETNAMESE NATURALNESS RULE: Do not mutate words into nonsense. Never write the malformed phrase ‘lành lợn’, invent the dialect vocative ‘ní/nís’, or start with an orphan fragment such as ‘Nhiều,’ or ‘Nhiều nha,’. Start with the actual subject or action; for a morning wish use an ordinary phrase such as ‘buổi sáng vui vẻ’ or ‘lành mạnh’ only when it fits the target.";
 function fastThinking(model, fast) {
   if (!fast) return {};
   if (/^gemini-2\.5-flash(?:-|$)/.test(model)) return { thinkingConfig: { thinkingBudget: 0 } };
@@ -3942,13 +3942,14 @@ function replyInstructions(message) {
     speakerRule +
     diversityRule +
     openingDiversityRule +
+    " For promotions, discounts or policy notices, state only facts explicitly written in the post or readable media. Wording like ‘có thể lên đến 100%’ states a maximum; by itself it does not establish actual discounts, whether anyone must discount the full amount, eligibility, registration, participating businesses, intent or hidden conditions. Never infer or confidently deny those details; do not invent explanations such as ‘không bắt buộc giảm hết’. If the post asks about missing details, keep the response general and note that the notice does not specify them." +
     " Keep caption claims separate from what the image proves. Never say ‘nhìn/thấy/trông [item]’ or describe its color, amount, container, or appearance unless grounding.media_observation confirms that exact detail. If text mentions an accompaniment not visible in the image, attribute it to the text, for example ‘Bài nhắc thêm muối ớt xanh, nghe hợp với cua ghê’; never invent a visible bowl or plate." +
     " For any discussion of reputation or ‘giữ hình tượng’, give only a neutral, general opinion. Never mock, shame, or take a jab at the author or another person, including lines like ‘chưa có ai biết tới mà đã lo giữ hình tượng thì buồn cười’; use a non-targeted observation such as ‘Chuyện giữ hình ảnh, mỗi người có cách nghĩ riêng thôi.’" +
     (message.post?.fastMode
       ? " THREAD: target_text is the latest turn; use the immediate prior turn, avoid earlier speakers and do not repeat a prior reply."
       : CONVERSATION_CHAIN_RULE) +
     (message.post?.fastMode
-      ? " Never write the malformed Vietnamese phrase ‘lành lợn’, invent the vocative ‘ní/nís’, or start with an orphan fragment such as ‘Nhiều nha,’; begin with the actual subject or action."
+      ? " Never write the malformed Vietnamese phrase ‘lành lợn’, invent the vocative ‘ní/nís’, or start with an orphan fragment such as ‘Nhiều,’ or ‘Nhiều nha,’; begin with the actual subject or action."
       : LANGUAGE_NATURALNESS_RULE) +
     (message.post?.fastMode ? FAST_ADDRESSING_INSTRUCTIONS : "") +
     " Before returning JSON, silently repair every candidate that violates a rule. Never return an error object, empty array, partial draft or unfinished sentence; return the exact requested count of complete replies. Start each ordinary reply with an uppercase letter (after any leading emoji or mention), and rewrite substantive replies that would otherwise be only a three-word-or-shorter fragment into a complete thought with a concrete detail." +
@@ -4126,7 +4127,7 @@ function retryReason(error) {
   if (/câu quá ngắn|reply too short|short fragment/iu.test(text))
     return "One or more replies was only a few words and felt cut off. Rewrite every reply as a complete natural thought with at least 6 meaningful words, while staying concise and grounded in the exact target.";
   if (/mở đầu bị cụt|orphan fragment|nhiều nha/iu.test(text))
-    return "Do not start with an orphan fragment such as ‘Nhiều nha,’. Begin with the actual subject or action and write a complete natural reply grounded in the exact target.";
+    return "Do not start with an orphan fragment such as ‘Nhiều,’ or ‘Nhiều nha,’. Begin with the actual subject or action and write a complete natural reply grounded in the exact target.";
   if (/thảo mai|overpolished|động lực.*hoàn thành/iu.test(text))
     return "Rewrite as a short, plain-spoken X reaction. Do not use performative phrasing like ‘nhận lời chúc ... thêm động lực hoàn thành việc’; react directly to the target instead.";
   if (/chúc ăn ngon miệng|food[- ]wish|direct food[- ]wish/iu.test(text))
@@ -5371,7 +5372,7 @@ replyInstructions = function (message) {
     (vietnameseMorningGreetingTarget(message.post) ? VI_MORNING_GREETING_RULE : "") +
     (simpleGoodWishTarget(message.post) ? SIMPLE_GOOD_WISH_RULE : "") +
     encouragementInstructions(message.post) +
-    " Never begin with a bare ‘Nhiều nha’ or ‘Nhiều nhé’, even without punctuation. Briefly acknowledge direct encouragement and keep the goal attributed to its owner unless the conversation establishes a shared goal." +
+    " Never begin with a bare ‘Nhiều,’ ‘Nhiều nha’ or ‘Nhiều nhé’. Briefly acknowledge direct encouragement and keep the goal attributed to its owner unless the conversation establishes a shared goal." +
     (foodBreakTarget(message.post) ? FOOD_BREAK_RULE : "") +
     (casualMealShareTarget(message.post) ? CASUAL_MEAL_SHARE_RULE : "") +
     " For English replies, avoid stock reactions such as “Absolutely!”, “Great insights!”, and “This is a game changer”; do not replace them with equally generic praise." +
