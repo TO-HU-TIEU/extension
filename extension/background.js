@@ -2321,13 +2321,25 @@ function removeCannedCrunchPhrase(text) {
     .normalize("NFC")
     .replace(/(?<![\p{L}\p{M}])(giòn)[\s\p{Pd}]+rụm(?![\p{L}\p{M}])/giu, "$1");
 }
+function neutralizeReputationJab(text) {
+  const value = String(text || "").trim();
+  const attacksLowProfile =
+    /(?:chưa\s+(?:có\s+)?ai\s+biết(?:\s+(?:đến|tới))?|chưa\s+nổi\s+tiếng|ít\s+ai\s+biết(?:\s+(?:đến|tới))?)[\s\S]{0,100}(?:buồn\s+cười|nực\s+cười|mắc\s+cười|đáng\s+cười|xàm|lố)/iu.test(value);
+  const mocksReputation =
+    /(?:giữ\s+hình\s+tượng|giữ\s+hình\s+ảnh|lo\s+giữ\s+(?:hình\s+tượng|hình\s+ảnh))[\s\S]{0,100}(?:buồn\s+cười|nực\s+cười|mắc\s+cười|đáng\s+cười|xàm|lố)/iu.test(value);
+  if (!attacksLowProfile || !mocksReputation) return value;
+  return "Chuyện giữ hình ảnh, mỗi người có cách nghĩ riêng thôi.";
+}
 function normalizeReplies(result, post) {
   if (!Array.isArray(result?.replies)) return result;
   const contextCheck = replyContextCheck(post);
   for (const item of result.replies) {
     const capitalized = normalizeReplyCapitalization(
       removeCannedCrunchPhrase(
-        repairGreetingOpening(repairOpeningAddressAbbreviation(item.reply, post), post),
+        repairGreetingOpening(
+          neutralizeReputationJab(repairOpeningAddressAbbreviation(item.reply, post)),
+          post,
+        ),
       ),
     );
     item.translation_vi = removeCannedCrunchPhrase(item.translation_vi);
@@ -3913,6 +3925,7 @@ function replyInstructions(message) {
     speakerRule +
     diversityRule +
     openingDiversityRule +
+    " For any discussion of reputation or ‘giữ hình tượng’, give only a neutral, general opinion. Never mock, shame, or take a jab at the author or another person, including lines like ‘chưa có ai biết tới mà đã lo giữ hình tượng thì buồn cười’; use a non-targeted observation such as ‘Chuyện giữ hình ảnh, mỗi người có cách nghĩ riêng thôi.’" +
     (message.post?.fastMode
       ? " THREAD: target_text is the latest turn; use the immediate prior turn, avoid earlier speakers and do not repeat a prior reply."
       : CONVERSATION_CHAIN_RULE) +
