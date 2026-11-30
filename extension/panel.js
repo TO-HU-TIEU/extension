@@ -110,6 +110,7 @@ const SETTINGS_BACKUP_LOCAL_KEYS = [
   "quoteAnalysisState",
   "themeMode",
   "autoFollowRunV1",
+  "englishContextExperiment",
 ];
 const SETTINGS_BACKUP_PAGE_KEYS = [
   "assistantAutoDashboardPositionV1",
@@ -2175,6 +2176,26 @@ $("style").onchange = () => {
 $("stylePrompt").oninput = updateStylePreview;
 $("styleMinWords").onchange = syncStyleWordRange;
 $("styleMaxWords").onchange = syncStyleWordRange;
+const englishContextExperiment = $("englishContextExperiment");
+chrome.storage.local
+  .get({ englishContextExperiment: false })
+  .then((saved) => {
+    if (englishContextExperiment)
+      englishContextExperiment.checked = saved.englishContextExperiment === true;
+  })
+  .catch(() => {});
+englishContextExperiment?.addEventListener("change", () => {
+  chrome.storage.local
+    .set({ englishContextExperiment: englishContextExperiment.checked })
+    .then(() =>
+      status(
+        englishContextExperiment.checked
+          ? "Đã bật thử nghiệm: mô hình đọc mạch hội thoại qua bản diễn giải tiếng Anh."
+          : "Đã tắt thử nghiệm; đang dùng logic ổn định hiện tại.",
+      ),
+    )
+    .catch(() => status("Không lưu được chế độ thử nghiệm.", true));
+});
 function validateStyleDraft() {
   const input = $("styleName"),
     save = $("saveSettings");

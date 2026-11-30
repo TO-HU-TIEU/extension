@@ -2826,6 +2826,7 @@ function cleanPost(input) {
     // style; dropping either one silently disabled personal styles.
     style,
     style_hint: style,
+    english_context_experiment: input.english_context_experiment === true,
     styleWordRange:
       styleWordRange && styleWordRange.max >= styleWordRange.min ? styleWordRange : undefined,
     classify_topic: classifyTopic,
@@ -4639,6 +4640,7 @@ async function suggestWithPreferences(message) {
           "customStyles",
           "personalReplyStyles",
           "fastReplyMode",
+    "englishContextExperiment",
         ])
       : {},
     resolvedPost = globalThis.ReplyPreferences
@@ -4646,6 +4648,7 @@ async function suggestWithPreferences(message) {
       : message.post,
     post = { ...resolvedPost },
     task = message.provider === "gemini" ? geminiSuggest : suggest;
+  post.english_context_experiment = stored.englishContextExperiment === true;
   if (
     !post.styleWordRange &&
     !post.style_word_range &&
@@ -5345,6 +5348,8 @@ const groundedActionInstructions =
   " GROUNDED FIRST-PERSON ACTION RULE: Never write as if the reply author personally ate, drank, bought, visited, used, made, ordered or completed something unless the exact target or the user's explicit draft establishes that action for the reply author. Vietnamese often omits the subject; phrases such as ‘tranh thủ nhấm nháp ly cà phê’, ‘chuẩn bị bắt đầu công việc’ or ‘vừa đi làm’ still assert the reply author's own actions and must not be invented. A greeting or morning photo does not establish coffee, breakfast or work plans. Use a neutral return wish instead. Future or hypothetical actions are allowed only when clearly marked as future or hypothetical. If the post asks whether anyone has ever experienced something, never claim ‘em/mình/tôi cũng từng…’ or invent a matching personal story unless the user's explicit draft or prior conversation establishes it. For a light joke about an item going missing, continue the joke about that item instead of inventing that you lost one too.";
 const groundedActionInstructionsFast =
   " NO FAKE ACTIONS OR ANECDOTES: Do not claim the reply author ate, drank, bought, visited, used, completed or personally experienced anything without explicit evidence or a user draft. When a post asks ‘ai từng… chưa’, do not fabricate a ‘mình/em cũng từng’ story; continue the joke or react to the exact comment instead.";
+const englishContextExperimentInstructions =
+  " ENGLISH CONTEXT EXPERIMENT: This request uses the experimental context path. Before drafting, create a concise internal English translation of the conversation context fields (root/ancestor posts, immediate parent, and prior turns), preserving turn order, speaker attribution, jokes, implied references and uncertainty. Use that English rendering to understand the conversation and decide what the next reply should say. Keep target_text as the exact latest message and use it to determine the output language; write the final reply in that original language, not English. Do not expose the translation or mention this process. Preserve custom style and pronoun instructions exactly; never infer an unclear relationship.";
 const engagementAuthenticityInstructions =
   " ENGAGEMENT AUTHENTICITY RULE: Do not write or repeat calls to artificial engagement exchange or boosting. Avoid terms and phrases such as ‘tương tác’, ‘tương tác chéo’, ‘like chéo’, ‘fl chéo’, ‘follow chéo’, ‘F4F’, ‘follow for follow’, ‘xin like’, ‘xin follow’, ‘xin RT’, ‘xin view’, ‘thả tim’, ‘thả like’, ‘thả tim và follow’, ‘follow lấy động lực’, ‘like lấy động lực’, ‘buff tương tác’, ‘kích tương tác’, ‘chéo nhóm’ or ‘group chéo’. If the source discusses this subject, answer neutrally without reproducing those calls; prefer ‘phản hồi tự nhiên’, ‘trò chuyện thật’ or ‘người theo dõi phù hợp’ when that meaning is needed. Do not add a thank-you unless the target explicitly thanks, congratulates, or gives a specific reason to thank the author; a casual greeting or ordinary update does not require ‘cảm ơn’.";
 const engagementAuthenticityInstructionsFast =
@@ -5396,6 +5401,7 @@ replyInstructions = function (message) {
     (message.post?.fastMode ? uncertaintyCauseInstructionsFast : uncertaintyCauseInstructions) +
     mealWorkThreadRule(message) +
     (message.post?.fastMode ? groundedActionInstructionsFast : groundedActionInstructions) +
+    (message.post?.english_context_experiment ? englishContextExperimentInstructions : "") +
     ownPostAcknowledgementInstructions(message.post)
   );
 };

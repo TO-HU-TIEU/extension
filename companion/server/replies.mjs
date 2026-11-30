@@ -179,6 +179,7 @@ export function validatePost(input) {
     author: match[1],
     url: `https://x.com/${match[1]}/status/${match[2]}`,
     reply_context: replyContextFor(input),
+    english_context_experiment: input.english_context_experiment === true,
     target_text: text,
     language_hint: globalThis.X_REPLY_LANGUAGE(text, String(input.lang ?? "").slice(0, 35)),
     published_at: String(input.publishedAt ?? "").slice(0, 40),
@@ -477,6 +478,9 @@ export function buildRequest(model, post, mode) {
           "Before returning JSON, check the length of each reply and rewrite any candidate outside the range. This range takes precedence over other length guidance. "
         : post.fast_mode ? "Prefer 10–18 words per reply. " : "Prefer 5–18 words per reply. ") +
       (post.fast_mode ? FAST_INSTRUCTIONS : INSTRUCTIONS) +
+      (post.english_context_experiment
+        ? " ENGLISH CONTEXT EXPERIMENT: Before drafting, create a concise internal English translation of the conversation context fields (root/ancestor posts, immediate parent, and prior turns), preserving turn order, speaker attribution, jokes, implied references and uncertainty. Use that English rendering to understand the conversation. Keep target_text as the exact latest message and use it to determine the output language; write the final reply in that original language, not English. Do not expose the translation or mention this process. Preserve custom style and pronoun instructions exactly; never infer an unclear relationship."
+        : "") +
       autoTopicInstruction +
       (directFoodWishTarget(post)
         ? " For a simple meal wish or compliment such as ‘Cơm trưa ngon nhé’ or ‘Bát canh nóng đúng điệu’, briefly acknowledge the wish or compliment in everyday language. For bare praise like ‘Ngon quá nha’ on the current user’s meal post, acknowledge it as the person who shared the meal. Avoid describing the picture, speaking like a hungry viewer, or inventing what you tasted. If the comment adds a timely afternoon wish, a short return wish is fine. Vary the sentence structure and avoid formal filler such as ‘vì đã gửi lời chúc’. Do not invent feelings, reactions, plans or meal details." + SIMPLE_ACKNOWLEDGEMENT_RULE
