@@ -444,6 +444,15 @@
     [...document.querySelectorAll('article[data-testid="tweet"]')].find(
       (candidate) => postId(candidate) === String(postIdValue),
     ) || null;
+  const articleIsReply = (article) => {
+    const context = article?.querySelector('[data-testid="socialContext"]');
+    const label = String(
+      context?.innerText || context?.textContent || context?.getAttribute("aria-label") || "",
+    )
+      .replace(/\s+/gu, " ")
+      .trim();
+    return /^(?:replying to|đang trả lời|trả lời tới|trả lời đến)\b/iu.test(label);
+  };
   const readInteractionState = (postIdValue, handle = own()) => {
     const article = articleForInteraction(postIdValue),
       like = article?.querySelector('[data-testid="like"],[data-testid="unlike"]'),
@@ -480,7 +489,10 @@
       const savedTopicList = JSON.stringify(topics);
       topics = topics.flatMap((topic) => {
         const normalized = topic.replace(/\s*\/\s*/gu, " | ");
-        return normalized.split(/\s*\|\s*/u).map((label) => label.trim()).filter(Boolean);
+        return normalized
+          .split(/\s*\|\s*/u)
+          .map((label) => label.trim())
+          .filter(Boolean);
       });
       if (JSON.stringify(topics) !== savedTopicList)
         await chrome.storage.local.set({ autoRepostTopics: topics });
@@ -532,6 +544,10 @@
     }
     const article = articleForInteraction(postIdValue);
     if (!article) return "unknown";
+    if (articleIsReply(article)) {
+      log("Không repost: đây là bình luận/reply, chỉ repost bài đăng chính");
+      return "reply-not-primary";
+    }
     if (settings.allowedAuthors.length) {
       const permalink = statusLinkForArticle(article, postIdValue)?.href || "",
         author = permalink.match(/\/([^/]+)\/status\//u)?.[1]?.toLowerCase();
@@ -617,6 +633,26 @@
   let processedKey = runStorageKey(memory.runId, "processed");
   let skippedKey = runStorageKey(memory.runId, "skipped");
   let interactionCountsKey = runStorageKey(memory.runId, "interactionCounts");
+  const localDayKey = (date = new Date()) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+  const dailyActionStorageKey = () => {
+    const account = String(ownIdentity()?.handle || own() || "unknown")
+      .replace(/^@/u, "")
+      .toLowerCase();
+    return `assistantAutoDailyActions:${localDayKey()}:${account}`;
+  };
+  const readDailyInteractionCounts = (key = dailyActionStorageKey()) => {
+    const counts = read(key);
+    return {
+      repost: Array.isArray(counts?.repost) ? counts.repost : [],
+      like: Array.isArray(counts?.like) ? counts.like : [],
+      reply: Array.isArray(counts?.reply) ? counts.reply : [],
+    };
+  };
   const readAutoInteractionCounts = () => {
     const counts = read(interactionCountsKey);
     return {
@@ -631,6 +667,16 @@
     if (!counts[kind] || !postIdValue || counts[kind].includes(postIdValue)) return;
     counts[kind].push(postIdValue);
     save(interactionCountsKey, counts);
+    const dailyKey = dailyActionStorageKey();
+    const dailyCounts = readDailyInteractionCounts(dailyKey);
+    if (dailyCounts[kind] && !dailyCounts[kind].includes(postIdValue)) {
+      dailyCounts[kind].push(postIdValue);
+      try {
+        save(dailyKey, dailyCounts);
+      } catch (error) {
+        log("Không lưu được tổng thao tác trong ngày:", error?.message || error);
+      }
+    }
     dashboard();
   };
   const notifyPanel = (enabled) =>
@@ -1336,16 +1382,20 @@
       if (skippedNode) skippedNode.textContent = String(s.length);
       return;
     }
-    const actionCounts = readAutoInteractionCounts();
-    box
-      .querySelector("[data-auto-repost-total]")
-      ?.replaceChildren(document.createTextNode(String(actionCounts.repost.length)));
-    box
-      .querySelector("[data-auto-like-total]")
-      ?.replaceChildren(document.createTextNode(String(actionCounts.like.length)));
-    box
-      .querySelector("[data-auto-reply-total]")
-      ?.replaceChildren(document.createTextNode(String(actionCounts.reply.length)));
+    const dailyActionCounts = readDailyInteractionCounts();
+    const sessionActionCounts = readAutoInteractionCounts();
+    const actionKinds = ["repost", "like", "reply"];
+    for (const kind of actionKinds) {
+      const dailyNode = box.querySelector(`[data-auto-${kind}-total]`);
+      const sessionNode = box.querySelector(`[data-auto-${kind}-session]`);
+      if (dailyNode) dailyNode.textContent = String(dailyActionCounts[kind].length);
+      if (sessionNode) sessionNode.textContent = String(sessionActionCounts[kind].length);
+    }
+    const dailyDateNode = box.querySelector("[data-auto-daily-date]");
+    if (dailyDateNode) {
+      const today = new Date();
+      dailyDateNode.textContent = `Tổng trong ngày · ${String(today.getDate()).padStart(2, "0")}/${String(today.getMonth() + 1).padStart(2, "0")}`;
+    }
     const formatCompletedAt = (value) => {
       if (!value) return "";
       const date = new Date(value);
@@ -1578,10 +1628,18 @@
       const totals = document.createElement("div");
       totals.dataset.autoActionTotals = "";
       totals.style.cssText =
-        "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 4px;color:var(--xra-muted,#9aa4af);font-size:12px";
+        "padding:8px;border:1px solid var(--xra-border,#303842);border-radius:9px;margin:8px 0;color:var(--xra-muted,#9aa4af);font-size:12px";
       totals.innerHTML =
-        '<div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:6px 7px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Repost</span><b data-auto-repost-total>0</b></div><div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:6px 7px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Like</span><b data-auto-like-total>0</b></div><div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:6px 7px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Reply</span><b data-auto-reply-total>0</b></div>';
-      sessionHeading.parentElement?.after(totals);
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px"><strong data-auto-daily-date style="font-size:13px;color:var(--xra-text,#e7e9ea)">Tổng trong ngày</strong><span style="font-size:10px;color:var(--xra-muted,#9aa4af)">Theo tài khoản X</span></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px"><div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:7px 8px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Repost</span><b data-auto-repost-total style="color:var(--xra-text,#e7e9ea)">0</b></div><div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:7px 8px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Like</span><b data-auto-like-total style="color:var(--xra-text,#e7e9ea)">0</b></div><div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:7px 8px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Reply</span><b data-auto-reply-total style="color:var(--xra-text,#e7e9ea)">0</b></div></div>';
+      const sessionActions = document.createElement("div");
+      sessionActions.dataset.autoSessionActions = "";
+      sessionActions.style.cssText =
+        "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 8px;color:var(--xra-muted,#9aa4af);font-size:12px";
+      sessionActions.innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:7px 8px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Repost</span><b data-auto-repost-session style="color:var(--xra-text,#e7e9ea)">0</b></div><div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:7px 8px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Like</span><b data-auto-like-session style="color:var(--xra-text,#e7e9ea)">0</b></div><div style="display:flex;align-items:center;justify-content:space-between;min-width:0;gap:4px;padding:7px 8px;border:1px solid var(--xra-border,#303842);border-radius:8px"><span>Reply</span><b data-auto-reply-session style="color:var(--xra-text,#e7e9ea)">0</b></div>';
+      box.querySelector("[data-auto-stats]")?.after(sessionActions);
+      const sessionCard = sessionHeading.closest("div");
+      sessionCard?.after(totals);
     }
     const dashboardFont = "Roboto, Segoe UI, Arial, sans-serif";
     box.style.setProperty("font-family", dashboardFont, "important");
@@ -1630,6 +1688,8 @@
       button.style.width = "28px";
       button.style.height = "28px";
       button.style.fontSize = "18px";
+      button.querySelector("svg")?.style.setProperty("width", "16px");
+      button.querySelector("svg")?.style.setProperty("height", "16px");
     });
     const processingCard = box.querySelector("[data-auto-log-list]")?.parentElement;
     if (processingCard) {
@@ -1824,12 +1884,11 @@
       sessionCard.style.cssText =
         "padding:8px;border:1px solid var(--xra-border);border-radius:9px;background:transparent";
       sessionRow.parentNode.insertBefore(sessionCard, sessionRow);
-      sessionCard.append(
-        sessionRow,
-        sessionRow.nextElementSibling,
-        sessionRow.nextElementSibling?.nextElementSibling,
-        sessionRow.nextElementSibling?.nextElementSibling?.nextElementSibling,
-      );
+      const sessionStats = box.querySelector("[data-auto-stats]");
+      const sessionActions = box.querySelector("[data-auto-session-actions]");
+      const dailyTotals = box.querySelector("[data-auto-action-totals]");
+      sessionCard.append(sessionRow, sessionStats, sessionActions);
+      sessionCard.before(dailyTotals);
     }
     box.querySelector("[data-auto-reset]")?.remove();
     box.querySelectorAll("[data-auto-stats] > div > div").forEach((card) => {
@@ -2503,18 +2562,10 @@
         }
         if (suggestion) {
           const suggestions = Array.from(
-              targetBox?.querySelectorAll(".xra-results .xra-suggestion-wrap") || [],
-            ),
-            preferredSuggestions =
-              globalThis.AutoReplySelection?.preferAboveScore(suggestions, 30) || suggestions;
+            targetBox?.querySelectorAll(".xra-results .xra-suggestion-wrap") || [],
+          );
+          const preferredSuggestions = suggestions;
           log("Kết quả gợi ý: " + suggestions.length);
-          if (preferredSuggestions.length < suggestions.length)
-            log(`Ưu tiên câu trên 30% (${preferredSuggestions.length}/${suggestions.length})`);
-          else if (
-            suggestions.length &&
-            !suggestions.some((item) => Number(item.dataset.relevanceScore) > 30)
-          )
-            log("Không có câu trên 30% · dùng danh sách hiện có");
           const detectedTopic = String(targetBox?.dataset.replyTopic || "")
               .replace(/\s+/gu, " ")
               .trim(),
@@ -2562,9 +2613,12 @@
             dashboard();
             break;
           }
-          const chosen = Math.floor(Math.random() * preferredSuggestions.length);
+          const chosenSuggestion =
+            globalThis.AutoReplySelection?.selectRandomFromEnd(preferredSuggestions) ||
+            preferredSuggestions[Math.floor(Math.random() * preferredSuggestions.length)];
+          const chosen = preferredSuggestions.indexOf(chosenSuggestion);
           log("Lựa chọn: " + (chosen + 1));
-          suggestion = preferredSuggestions[chosen]?.querySelector(".xra-chip-main") || suggestion;
+          suggestion = chosenSuggestion?.querySelector(".xra-chip-main") || suggestion;
           const submitSlot = await coordinate("commit", item);
           if (!submitSlot.granted) {
             log(`Không thể nhận slot gửi comment: ${submitSlot.reason || "lease hết hạn"}`);

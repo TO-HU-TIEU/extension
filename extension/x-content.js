@@ -336,6 +336,54 @@
         .filter((x) => x.text);
     return { embedded: [...quoted, ...cards] };
   }
+  function classifyXVariants({ article, text, ownMedia, embedded, targetAuthor, viewerHandle, targetKind, replyContext, turns }) {
+    const quote = embedded.find((item) => item.type === "quoted_post"),
+      author = String(targetAuthor || "").replace(/^@/u, "").toLowerCase(),
+      viewer = String(viewerHandle || "").replace(/^@/u, "").toLowerCase(),
+      quotedAuthor = String(quote?.author || "").replace(/^@/u, "").toLowerCase(),
+      cleanText = String(text || "").replace(/https?:\/\/\S+/giu, "").trim(),
+      hasWords = /[\p{L}\p{N}]/u.test(cleanText),
+      hasEmoji = /\p{Extended_Pictographic}/u.test(cleanText),
+      emojiOnly = hasEmoji && !cleanText.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\p{P}\p{S}\s]/gu, "").trim(),
+      hasMedia = Number(ownMedia?.mediaCount) > 0 || (ownMedia?.mediaUrls?.length || 0) > 0,
+      hasLink = embedded.some((item) => item.type === "link_preview") ||
+        [...(article?.querySelectorAll('[data-testid="tweetText"] a[href]') || [])].some((link) =>
+          !link.closest('[data-testid="User-Name"]') && !/\/(?:hashtag|search)\//u.test(link.getAttribute("href") || ""),
+        ),
+      hasPoll = !!article?.querySelector('[data-testid="poll"], [role="radiogroup"]');
+    let postVariant = "unknown";
+    if (quote) postVariant = hasMedia ? "quote_with_media" : !quotedAuthor ? "quote_relationship_unknown" : quotedAuthor === author ? "quote_self" : "quote_other";
+    else if (hasPoll) postVariant = "poll";
+    else if (emojiOnly) postVariant = "emoji_only";
+    else if (hasLink && !hasWords) postVariant = "link_only";
+    else if (ownMedia?.mediaKind === "video_thumbnail") postVariant = "text_with_video";
+    else if (hasMedia) postVariant = "text_with_images";
+    else if (hasLink) postVariant = "text_with_link";
+    else if (hasEmoji && hasWords) postVariant = "emoji_with_text";
+    else if (hasWords) postVariant = "text_only";
+    else if (hasMedia) postVariant = "media_only";
+
+    let replyVariant = "";
+    if (quote && targetKind === "comment" && turns.length) replyVariant = "reply_that_is_quote";
+    else if (quote && author && author === viewer) replyVariant = "reply_to_quote_self_other";
+    else if (quote && quotedAuthor && quotedAuthor === author) replyVariant = "reply_to_quote_other_self";
+    else if (quote && quotedAuthor) replyVariant = "reply_to_quote_other_other";
+    else if (quote) replyVariant = "reply_to_quote_relationship_unknown";
+    else if (targetKind === "comment" && turns.length > 1) replyVariant = "nested_reply";
+    else if (targetKind === "comment" && hasMedia) replyVariant = "reply_with_media";
+    else if (targetKind === "comment" && replyContext === "reply_to_comment_on_own_post") replyVariant = "reply_own_post";
+    else if (targetKind === "comment") replyVariant = "reply_other_post";
+    else if (author && author === viewer) replyVariant = "reply_own_post";
+    else replyVariant = "reply_other_post";
+    return {
+      post_variant: postVariant,
+      reply_variant: replyVariant,
+      quoted_author: quotedAuthor,
+      quote_relation: quote ? (!quotedAuthor ? "unknown" : quotedAuthor === author ? "self_quote" : "quote_of_other") : "none",
+      target_author_is_viewer: !!author && author === viewer,
+      target_is_nested_reply: targetKind === "comment" && turns.length > 1,
+    };
+  }
 
   function targetPost() {
     const id = location.pathname.match(/\/status\/(\d+)/)?.[1],
@@ -391,6 +439,7 @@
         return {
           turn: index + 1,
           author: urlPath(link?.href).split("/")[1] || "",
+          post_id: link?.href.match(/\/status\/(\d+)(?:$|[?#/])/u)?.[1] || "",
           text: postText(a).replace(/\s+/gu, " ").slice(0, 320),
           media_count: turnMedia.mediaCount,
           media_indexes: mediaIndexes,
@@ -401,6 +450,7 @@
       rootAuthor = normalizeHandle(turns[0]?.author || author),
       rootIsViewer = !!viewerHandle && rootAuthor === viewerHandle,
       targetKind = turns.length ? "comment" : "post",
+      primaryPostId = turns[0]?.post_id || (targetKind === "post" ? id : ""),
       replyContext = turns.length
         ? rootIsViewer
           ? "reply_to_comment_on_own_post"
@@ -408,6 +458,17 @@
         : rootIsViewer
           ? "reply_to_own_post"
           : "reply_to_other_user_post";
+    const variants = classifyXVariants({
+      article,
+      text,
+      ownMedia,
+      embedded,
+      targetAuthor,
+      viewerHandle,
+      targetKind,
+      replyContext,
+      turns,
+    });
     if (
       !text &&
       !ownMedia.mediaCount &&
@@ -419,10 +480,13 @@
     return {
       url: `https://x.com/${author}/status/${id}`,
       postId: id,
+      primaryPostId,
+      targetKind,
       username: author,
       text,
       viewerHandle,
       reply_context: replyContext,
+      ...variants,
       context: JSON.stringify({
         order: "oldest_to_newest",
         target_author: targetAuthor,
@@ -431,6 +495,7 @@
         root_is_viewer: rootIsViewer,
         target_kind: targetKind,
         reply_context: replyContext,
+        ...variants,
         target_turn: { author: targetAuthor, text },
         conversation_depth: turns.length + 1,
         immediate_parent_turn: turns.at(-1) || null,
@@ -1390,8 +1455,9 @@
       .replace(/[^\p{L}\p{N}+#.-]+/gu, " ")
       .replace(/\s+/gu, " ")
       .trim();
-  async function repostManualPostIfEligible(postId, topic) {
+  async function repostManualPostIfEligible(postId, topic, targetKind = "post") {
     if (globalThis.__assistantAutoFlowRunning === true || !topic) return;
+    if (targetKind !== "post" && !postId) return;
     const settings = await safeGet([
       "autoRepost",
       "autoRepostMaxPerHour",
@@ -1687,6 +1753,8 @@
     if (post?.postId !== state.postId)
       state = {
         postId: post?.postId || null,
+        primaryPostId: post?.primaryPostId || (post?.targetKind === "post" ? post.postId : null),
+        targetKind: post?.targetKind || "post",
         replies: [],
         replyHistory: [],
         topic: "",
@@ -1703,6 +1771,9 @@
       box = document.createElement("div");
     box.className = "xra-box";
     box.dataset.postId = post?.postId || "";
+    box.dataset.primaryPostId =
+      post?.primaryPostId || (post?.targetKind === "post" ? post.postId : "");
+    box.dataset.targetKind = post?.targetKind || "post";
     box.dataset.replyTopic = "";
     box.dataset.autoSkipTopics = "";
     const icon = (name) => globalThis.AssistantIcons?.svg(name) || "";
@@ -1789,7 +1860,12 @@
         } catch {}
         if (key === "autoLike" && next) likePost();
         if (key === "autoRepost" && next && !globalThis.__assistantAutoFlowRunning) {
-          if (state.topic) repostManualPostIfEligible(box.dataset.postId, state.topic);
+          if (state.topic)
+            repostManualPostIfEligible(
+              box.dataset.primaryPostId,
+              state.topic,
+              box.dataset.targetKind,
+            );
           else if (!state.generated) run(false);
         }
         if (
@@ -1835,8 +1911,9 @@
     const updateInteractionStatus = () => {
       const id = String(box.dataset.postId || ""),
         article = articleFor(id),
+        primaryArticle = articleFor(String(box.dataset.primaryPostId || "")),
         likeButton = article?.querySelector('[data-testid="like"],[data-testid="unlike"]'),
-        repostButton = article?.querySelector(
+        primaryRepostButton = primaryArticle?.querySelector(
           '[data-testid="retweet"],[data-testid="repost"],[data-testid="unretweet"],[data-testid="unrepost"]',
         ),
         liked =
@@ -1844,9 +1921,9 @@
           likeButton?.getAttribute("aria-pressed") === "true" ||
           /(?:unlike|đã thích|bỏ thích)/iu.test(likeButton?.getAttribute("aria-label") || ""),
         reposted =
-          !!article?.querySelector('[data-testid="unretweet"],[data-testid="unrepost"]') ||
+          !!primaryArticle?.querySelector('[data-testid="unretweet"],[data-testid="unrepost"]') ||
           /(?:undo repost|undo retweet|đã đăng lại|bỏ đăng lại|huỷ đăng lại)/iu.test(
-            repostButton?.getAttribute("aria-label") || "",
+            primaryRepostButton?.getAttribute("aria-label") || "",
           ),
         profileLink = document.querySelector('[data-testid="AppTabBar_Profile_Link"]'),
         viewer = String(
@@ -1881,7 +1958,7 @@
         node.textContent = value === null ? `${label}: đang kiểm tra` : label;
         node.dataset.complete = value === null ? "unknown" : String(value);
       };
-      setStatus("[data-interaction-repost]", "Repost", article ? reposted : null);
+      setStatus("[data-interaction-repost]", "Repost", primaryArticle ? reposted : null);
       setStatus("[data-interaction-reply]", "Trả lời", viewer && article ? replied : null);
       setStatus("[data-interaction-like]", "Like", article ? liked : null);
       const topic = String(box.dataset.replyTopic || "")
@@ -1917,7 +1994,10 @@
       event.preventDefault();
       event.stopPropagation();
       if (explicitRepostInProgress || globalThis.__assistantAutoFlowRunning === true) return;
-      const id = String(box.dataset.postId || ""),
+      const id = String(
+          box.dataset.primaryPostId ||
+            (box.dataset.targetKind === "post" ? box.dataset.postId : ""),
+        ),
         article = articleFor(id),
         repostButton = article?.querySelector(
           '[data-testid="retweet"],[data-testid="repost"],[data-testid="unretweet"],[data-testid="unrepost"]',
@@ -1938,7 +2018,9 @@
         let confirmButton = null;
         for (let attempt = 0; attempt < 20; attempt++) {
           confirmButton =
-            document.querySelector('[data-testid="retweetConfirm"],[data-testid="repostConfirm"]') ||
+            document.querySelector(
+              '[data-testid="retweetConfirm"],[data-testid="repostConfirm"]',
+            ) ||
             [...document.querySelectorAll('[role="menuitem"],[role="dialog"] button')].find(
               (candidate) =>
                 /^(?:repost|retweet|đăng lại)$/iu.test(
@@ -2006,7 +2088,12 @@
           ?.classList.toggle("active", value);
         if (key === "autoLike" && value) likePost();
         if (key === "autoRepost" && value && !globalThis.__assistantAutoFlowRunning) {
-          if (state.topic) repostManualPostIfEligible(box.dataset.postId, state.topic);
+          if (state.topic)
+            repostManualPostIfEligible(
+              box.dataset.primaryPostId,
+              state.topic,
+              box.dataset.targetKind,
+            );
           else if (!state.generated) run(false);
         }
         if (
@@ -2350,7 +2437,11 @@
           box.dataset.autoSkipTopics = state.autoSkipTopics.join("\n");
           updateInteractionStatus();
           if (s.autoRepost && globalThis.__assistantAutoFlowRunning !== true)
-            repostManualPostIfEligible(box.dataset.postId, state.topic);
+            repostManualPostIfEligible(
+              box.dataset.primaryPostId,
+              state.topic,
+              box.dataset.targetKind,
+            );
           state.replyHistory = [
             ...new Set([
               ...state.replyHistory,

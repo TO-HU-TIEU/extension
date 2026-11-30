@@ -344,23 +344,33 @@
   }
   function resolve(post, s) {
     const person = [
-        post?.url,
+        post?.target_author,
+        post?.targetAuthor,
+        post?.target_handle,
+        post?.targetHandle,
         post?.handle,
         post?.author_handle,
         post?.authorHandle,
         post?.username,
         post?.author,
+        post?.url,
       ]
         .map((value) => personFor(s, value))
         .find(Boolean) || null,
       list = catalog(s),
       preset = person && (list.find((x) => x.id === person.styleId) || person);
-    const baseStyle = preset
-      ? `${preset.prompt || ""}${person.extraPrompt ? "\nYêu cầu riêng cho tài khoản này: " + String(person.extraPrompt).slice(0, 2000) : ""}`
-      : post.style ||
+    const sharedStyle =
+        post.style ||
         list.find((x) => x.id === s.styleId)?.prompt ||
         s.stylePrompt ||
-        defaults[0].prompt;
+        defaults[0].prompt,
+      assignedStyleText = person
+        ? `${String(preset?.prompt || person.prompt || "")} ${String(person.extraPrompt || "")}`.trim()
+        : "",
+      personalStyleSupplement = assignedStyleText
+        ? `\n\nPhong cách riêng bổ sung cho tài khoản này (giữ nguyên prompt chung bên trên): ${assignedStyleText}`
+        : "",
+      baseStyle = `${sharedStyle}${personalStyleSupplement}`;
     const learnedHint = corpusHint(post, s.replyStyleCorpus),
       extraContext = String(post.feedbackExtraContext || "")
         .trim()
@@ -370,9 +380,15 @@
         : "";
     const styleAdditions = `${learnedHint}${feedbackHint}`,
       baseLimit = Math.max(0, 8000 - styleAdditions.length);
+    const personalAddressingConfigured =
+      !!person &&
+      /(?:\bgọi\s*[:：]?\s*['"‘’“”]?(?:anh|chị|em|cô|chú|bác|dì|cậu|bạn|mình|tui|tôi|a|c|e)(?![\p{L}\p{M}])|\bxưng\s*[:：]?\s*['"‘’“”]?(?:em|e|mình|tui|tôi|tao|anh|chị)(?![\p{L}\p{M}]))/iu.test(
+        assignedStyleText,
+      );
     return {
       ...post,
       style: `${String(baseStyle).slice(0, baseLimit)}${styleAdditions}`,
+      personalAddressingConfigured,
       fastMode: !!s.fastReplyMode,
     };
   }
