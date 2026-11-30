@@ -477,6 +477,13 @@
       let topics = Array.isArray(stored.autoRepostTopics)
         ? stored.autoRepostTopics.map((topic) => String(topic || "").trim()).filter(Boolean)
         : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"];
+      const savedTopicList = JSON.stringify(topics);
+      topics = topics.flatMap((topic) => {
+        const normalized = topic.replace(/\s*\/\s*/gu, " | ");
+        return normalized.split(/\s*\|\s*/u).map((label) => label.trim()).filter(Boolean);
+      });
+      if (JSON.stringify(topics) !== savedTopicList)
+        await chrome.storage.local.set({ autoRepostTopics: topics });
       if (
         Array.isArray(stored.autoRepostTopics) &&
         previousDefaultTopics.every((topic) =>

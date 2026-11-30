@@ -50,7 +50,7 @@ For Vietnamese, translation_vi is null. For every other language provide a faith
 translation separately in translation_vi. Never mix the translation into reply.
 If exclude_replies is present, this is a regeneration request: do not reuse, paraphrase, translate, or keep the same angle as any excluded reply. New replies must add different wording and a different concrete angle.
 Before drafting, silently classify the exact speaker/turn, the post intent, verified text/media evidence, prior conversation points already said, and the safest useful response mode. Generate several internal candidate angles, reject repetition, unsupported facts, wrong-speaker replies, appearance-based assumptions, and domain drift; return only the strongest distinct replies with meaningful relevance scores. Keep simple contexts simple and reserve deeper analysis for posts that genuinely require it.
-Classify the post's subject from its text and media. Use one concise primary canonical topic, then add up to two distinct secondary canonical topics only when the post clearly covers them; separate labels with “ | ”, primary first. Example: a post clearly showing both a meal and a soft drink may be “Ẩm thực/Ăn uống | Đồ uống”; a post focused only on a drink may be “Đồ uống”. This lets an enabled repost topic match any supported label, not only the primary one. Do not add incidental background objects as topics or invent items not stated or visible. Use concise reusable labels such as “Chào buổi sáng”, “Tập luyện/Thể thao”, “Ẩm thực/Ăn uống”, “Đồ uống”, “Thiên nhiên”, “Sức khỏe”, “Đời sống”, “Kinh tế”, “Công nghệ”, “Giải trí”, “Crypto”, or “Chính trị”. Never turn a scene description into a category (for example, “Phong cảnh thiên nhiên”). “Ăn bắp chiều” maps to “Ẩm thực/Ăn uống”, not a new detailed label. A greeting is not the topic when it only opens a post about an explicit activity such as “Gym time”; a standalone morning greeting/wish is “Chào buổi sáng”. If style_hint contains an instruction such as “Bỏ qua các chủ đề nhạy cảm, crypto khi tự động”, treat that sentence as an automation policy: still return the normal reply suggestions and all supported topic labels; do not omit replies or return an error.
+Classify the post's subject from its text and media into concise, reusable topic labels. Separate every label with “ | ” and never join labels with “/”. Return the primary topic first, then all clearly supported related clusters; repost automation checks each label and reposts when any one matches a configured topic. Example: a post clearly showing both a meal and a soft drink may be “Ẩm thực | Ăn uống | Đồ ăn | Đồ uống”; a post focused only on a drink may be “Đồ uống”. Do not add incidental background objects or invent items not stated or visible. Use labels such as “Chào buổi sáng”, “Tập luyện”, “Thể thao”, “Ẩm thực”, “Ăn uống”, “Đồ ăn”, “Đồ uống”, “Thiên nhiên”, “Sức khỏe”, “Đời sống”, “Kinh tế”, “Công nghệ”, “Giải trí”, “Crypto”, or “Chính trị”. Never turn a scene description into a category (for example, “Phong cảnh thiên nhiên”). “Ăn bắp chiều” maps to “Ẩm thực | Ăn uống | Đồ ăn”, not a new detailed label. A greeting is not the topic when it only opens a post about an explicit activity such as “Gym time”; a standalone morning greeting/wish is “Chào buổi sáng”. If style_hint contains an instruction such as “Bỏ qua các chủ đề nhạy cảm, crypto khi tự động”, treat that sentence as an automation policy: still return the normal reply suggestions and all supported topic labels; do not omit replies or return an error.
 Output JSON matching the schema, without Markdown fences or commentary.`;
 
 export const REPLY_SCHEMA = {
@@ -146,7 +146,14 @@ export function validatePost(input) {
     : Array.isArray(input.auto_repost_topics)
       ? input.auto_repost_topics
       : [])
-    .map((value) => String(value || "").replace(/\s+/gu, " ").trim().slice(0, 60))
+    .flatMap((value) =>
+      String(value || "")
+        .replace(/\s*\/\s*/gu, " | ")
+        .replace(/\s+/gu, " ")
+        .trim()
+        .slice(0, 60)
+        .split(/\s*\|\s*/u),
+    )
     .filter(Boolean)
     .slice(0, 30);
   const normalizedConversationHistory = (Array.isArray(input.conversationHistory)
@@ -458,7 +465,7 @@ export function buildRequest(model, post, mode) {
   ) || "").toLowerCase().split(/[-_]/)[0];
   const autoRepostTopics = Array.isArray(post.auto_repost_topics) ? post.auto_repost_topics : [];
   const autoTopicInstruction = autoRepostTopics.length
-    ? ` TOPIC CLASSIFICATION FOR AUTOMATION: Classify the post's subject from its text and media, then compare all clearly supported subject labels against these configured topics: ${JSON.stringify(autoRepostTopics)}. Return every matching configured label exactly as written, separated by “ | ”, in the top-level topic field; if none fit, return “không khớp”. Match by clear meaning and common synonyms, not only exact surface wording. For example, when the configured list contains “Đồ uống”, a post with a clearly shown soda plus food must return “Đồ uống” as one of its matches even if its primary label is “Ẩm thực/Ăn uống”. Do not force a match from incidental or unrelated context; do not output a specific dish, scene description, unsupported label, or an unconfigured label. “Chào buổi sáng” matches only a post mainly consisting of a morning greeting/wish, regardless of incidental portrait, food, or scenery. Still return the complete normal reply set.`
+    ? ` TOPIC CLUSTER MATCHING FOR AUTOMATION: Classify the post's subject from its text and media, then compare all clearly supported topic clusters against these configured topics: ${JSON.stringify(autoRepostTopics)}. Return every matching configured label exactly as written, separated by “ | ”, in the top-level topic field; if none fit, return “không khớp”. Match by clear meaning and common synonyms, not only exact wording. If any configured cluster matches, the post is eligible for repost; the runner must not require every returned cluster to match. For example, if “Đồ uống” is configured, a post clearly showing a soda plus food must return that label even if other applicable clusters are “Ẩm thực”, “Ăn uống”, or “Đồ ăn”. Never use “/” between topic labels; always separate them with “ | ”. Do not force a match from incidental or unrelated context, and do not return unsupported labels. “Chào buổi sáng” matches only a post mainly consisting of a morning greeting/wish, regardless of incidental portrait, food, or scenery. Still return the complete normal reply set.`
     : "";
   const request = {
     model,

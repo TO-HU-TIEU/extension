@@ -912,7 +912,7 @@ function normalizeResultTopic(result, post = {}) {
           .trim(),
       ),
     );
-    return String(configuredFitness || "Tập luyện/Thể thao").slice(0, 60);
+    return String(configuredFitness || "Tập luyện | Thể thao").slice(0, 60);
   }
   const greetingLead = targetText.match(
     /^\s*(?:chào\s+(?:buổi\s+)?sáng(?:\s+thứ\s+[2-7cn])?|good\s+morning|gm)\b[\s,.!?…:;–—-]*/iu,
@@ -946,6 +946,8 @@ function normalizeResultTopic(result, post = {}) {
     }
   }
   const direct = String(result?.topic || "")
+    .replace(/\s*\/\s*/gu, " | ")
+    .replace(/\s*\|\s*/gu, " | ")
     .replace(/\s+/gu, " ")
     .trim();
   if (direct) return direct.slice(0, 180);
@@ -2766,7 +2768,14 @@ function cleanPost(input) {
     : Array.isArray(input.auto_repost_topics)
       ? input.auto_repost_topics
       : [])
-    .map((value) => String(value || "").replace(/\s+/gu, " ").trim().slice(0, 60))
+    .flatMap((value) =>
+      String(value || "")
+        .replace(/\s*\/\s*/gu, " | ")
+        .replace(/\s+/gu, " ")
+        .trim()
+        .slice(0, 60)
+        .split(/\s*\|\s*/u),
+    )
     .filter(Boolean)
     .slice(0, 30);
   return {
@@ -5284,7 +5293,7 @@ function autoSkipTopicInstructions(post = {}) {
   const hasSkipRule =
     /(?:bỏ\s+qua|skip)\s+(?:(?:các|những|the)\s+)?(?:(?:chủ\s*đề|topics?)\s*)?/iu.test(style);
   if (post.classify_topic !== true && !hasSkipRule) return "";
-  return ` TOPIC CLASSIFICATION FOR AUTOMATION: Classify the post from its text and media. Return one concise primary canonical topic, then add up to two distinct secondary canonical topics only when the post clearly covers them; separate labels with “ | ”, primary first. Example: a post clearly showing both a meal and a soft drink may be “Ẩm thực/Ăn uống | Đồ uống”; a post focused only on a drink may be “Đồ uống”. The repost runner matches against every returned label, so a configured secondary label must qualify too. Do not invent food or drinks that are not stated or visible, add incidental background objects, or turn a scene description into a topic. Use concise reusable labels such as “Chào buổi sáng”, “Tập luyện/Thể thao”, “Ẩm thực/Ăn uống”, “Đồ uống”, “Thiên nhiên”, “Sức khỏe”, “Đời sống”, “Kinh tế”, “Công nghệ”, “Giải trí”, “Crypto” or “Chính trị”. “Ăn bắp chiều” maps to “Ẩm thực/Ăn uống”, not a new detailed label. A greeting is not the topic if the post is mainly about an explicit activity such as Gym; a standalone morning greeting is “Chào buổi sáng”. Treat any style_hint rule to skip topics during automation as a runner policy, not a writing instruction; still create normal reply suggestions and return all supported topic labels.`;
+  return ` TOPIC CLUSTER CLASSIFICATION FOR AUTOMATION: Classify the post from its text and media into concise, reusable topic labels. Separate every label with “ | ” and never join labels with “/”. Return the primary topic first, followed by all clearly supported related clusters; the repost runner checks every label and reposts when any one matches a configured topic. Example: a post clearly showing both a meal and a soft drink may be “Ẩm thực | Ăn uống | Đồ ăn | Đồ uống”; a post focused only on a drink may be “Đồ uống”. Do not add incidental background objects, invent food or drinks that are not stated or visible, or turn a scene description into a topic. Use labels such as “Chào buổi sáng”, “Tập luyện”, “Thể thao”, “Ẩm thực”, “Ăn uống”, “Đồ ăn”, “Đồ uống”, “Thiên nhiên”, “Sức khỏe”, “Đời sống”, “Kinh tế”, “Công nghệ”, “Giải trí”, “Crypto” or “Chính trị”. “Ăn bắp chiều” maps to the clusters “Ẩm thực | Ăn uống | Đồ ăn”, not a new detailed label. A greeting is not the topic if the post is mainly about an explicit activity such as Gym; a standalone morning greeting is “Chào buổi sáng”. Treat any style_hint rule to skip topics during automation as a runner policy, not a writing instruction; still create normal reply suggestions and return every supported topic cluster.`;
 }
 function asksForVia(post = {}) {
   const target = String(post.target_text ?? post.text ?? "").normalize("NFC");

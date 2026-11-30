@@ -1900,11 +1900,15 @@
           .slice(0, 42),
         normalizedDisplayTopic = normalizeRepostTopic(matchingConfiguredTopic || shortTopic),
         displayTopic =
-          /(?:^| )(?:am thuc|an uong|do an|mon an|thuc an|food|meal|restaurant|cooking|bap|ngo|bun|pho|banh|com|mi|chao|xoi|lau|nuong|ca phe|tra sua|an vat|hai san)(?: |$)/u.test(
+          /(?:^| )(?:am thuc|an uong|do an|mon an|thuc an|food|meal|restaurant|cooking|bap|ngo|bun|pho|banh|com|mi|chao|xoi|lau|nuong|an vat|hai san)(?: |$)/u.test(
             normalizedDisplayTopic,
           )
-            ? "Ẩm thực/Ăn uống"
-            : shortTopic,
+            ? "Ẩm thực | Ăn uống"
+            : /(?:^| )(?:do uong|thuc uong|nuoc uong|beverage|drink|drinks|soda|ca phe|cafe|coffee|tra sua|milk tea|nuoc ep|juice)(?: |$)/u.test(
+                  normalizedDisplayTopic,
+                )
+              ? "Đồ uống"
+              : shortTopic,
         topicLabel = displayTopic ? `Chủ đề: ${displayTopic}` : "";
       topicNode.textContent = topicLabel;
       topicNode.title = topicLabel;
@@ -2021,12 +2025,13 @@
     const normalizedRepostTopics = (values) => {
       const seen = new Set();
       return (Array.isArray(values) ? values : [])
-        .map((value) =>
-          String(value || "")
+        .flatMap((value) => {
+          const label = String(value || "")
+            .replace(/\s*\/\s*/gu, " | ")
             .replace(/\s+/gu, " ")
-            .trim()
-            .slice(0, 60),
-        )
+            .trim();
+          return label.split(/\s*\|\s*/u).map((topic) => topic.trim().slice(0, 60));
+        })
         .filter((value) => {
           const key = value.toLocaleLowerCase();
           if (!value || seen.has(key) || seen.size >= 30) return false;
@@ -2039,6 +2044,11 @@
         ? saved.autoRepostTopics
         : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"],
     );
+    if (
+      Array.isArray(saved.autoRepostTopics) &&
+      JSON.stringify(repostTopics) !== JSON.stringify(saved.autoRepostTopics)
+    )
+      chrome.storage.local.set({ autoRepostTopics: repostTopics }).catch(() => {});
     const previousDefaultTopics = ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày"];
     if (
       Array.isArray(saved.autoRepostTopics) &&
@@ -2076,8 +2086,12 @@
     };
     const quickTopicLabels = [
       "Chào buổi sáng",
-      "Ẩm thực/Ăn uống",
+      "Ẩm thực",
+      "Ăn uống",
+      "Đồ ăn",
       "Đồ uống",
+      "Tập luyện",
+      "Thể thao",
       "Đời sống",
       "Kinh tế",
       "Crypto",
@@ -2093,11 +2107,7 @@
           exists = repostTopics.some((value) => {
             const normalized = normalizeRepostTopic(value),
               quick = normalizeRepostTopic(topic);
-            if (normalized === quick) return true;
-            if (quick.includes("am thuc") || quick.includes("an uong"))
-              return /(?:am thuc|an uong|do an|mon an|thuc an)/u.test(normalized);
-            if (quick === "doi song") return /doi song/u.test(normalized);
-            return false;
+            return normalized === quick;
           });
         button.type = "button";
         button.className = "xra-repost-quick-topic";
@@ -2310,9 +2320,11 @@
             ...(localWordRangeEnabled ? { styleWordRange: localWordRange } : {}),
             classifyTopic: !!s.autoRepost,
             autoRepostTopics: s.autoRepost
-              ? Array.isArray(s.autoRepostTopics)
-                ? s.autoRepostTopics
-                : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"]
+              ? normalizedRepostTopics(
+                  Array.isArray(s.autoRepostTopics)
+                    ? s.autoRepostTopics
+                    : ["Ăn uống", "Đồ ăn", "Kinh tế", "Đời sống thường ngày", "Chào buổi sáng"],
+                )
               : [],
             replyCount,
             fastMode: !!s.fastReplyMode,
